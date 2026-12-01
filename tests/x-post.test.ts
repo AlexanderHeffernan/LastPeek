@@ -206,7 +206,9 @@ test("X source lookups preserve public context, cache safely and bound paid atte
         "SELECT user_id,outcome,estimated_usd::float8 AS cost,reserved_cents FROM api_usage",
       )
     ).rows,
-    [{ user_id: ownerId, outcome: "success", cost: 0.005, reserved_cents: 5 }],
+    // Since 2026-11-22 expansions bill too: one Post (0.005), two Users
+    // (2 × 0.01) and two Media (2 × 0.005).
+    [{ user_id: ownerId, outcome: "success", cost: 0.035, reserved_cents: 5 }],
   );
   await db.query("UPDATE users SET plan='free' WHERE id=$1", [ownerId]);
   assert.equal(
@@ -224,7 +226,7 @@ test("X source lookups preserve public context, cache safely and bound paid atte
       (await db.query("SELECT sum(estimated_usd) AS usd FROM api_usage"))
         .rows[0].usd,
     ),
-    0.005,
+    0.035,
     "Refreshing a cached resource on the same UTC day must not double charge",
   );
   status = 404;
