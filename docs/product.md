@@ -36,6 +36,10 @@ review a shared LinkedIn draft without a LinkedIn account.
 Authors copy text and download attachments for manual posting, then explicitly Mark as posted.
 LinkedIn completion performs no X lookup or paid API operation; an optional pasted LinkedIn
 post link gives authors and reviewers View on LinkedIn. Copying alone never marks a post as posted.
+A LinkedIn video post can keep one thumbnail image (JPEG, PNG, WebP or AVIF) for LinkedIn's
+cover image. It shows as the video's poster with a small Thumbnail control beneath it, where
+authors add, replace or remove it and authors and reviewers open or download it. It also becomes
+the review link's preview image. It is not an attachment and is never sent to X.
 
 An author can add the other platform's version from a saved draft. The website starts
 it blank; an agent can supply adapted wording through MCP. The two drafts have independent

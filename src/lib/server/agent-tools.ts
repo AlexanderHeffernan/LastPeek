@@ -227,7 +227,7 @@ export function agentServer(
   );
   tool(
     "get_draft",
-    "Read an owned draft with edit_version, attachment metadata and feedback. Attachment URLs are not public.",
+    "Read an owned draft with edit_version, attachment metadata and feedback. A LinkedIn video post's content.posts[].thumbnail is the media ID of its chosen thumbnail (cover image); it is listed in media with attached=true and can be read with read_media. Attachment URLs are not public.",
     "drafts:read",
     { id },
     async (userId, { id }) => {
@@ -322,7 +322,7 @@ export function agentServer(
   );
   tool(
     "update_draft",
-    "Replace the posts in an owned draft. Preserve IDs for existing posts and media. Requires the exact version read; 409 means reread and reconcile. Shared reviews update automatically.",
+    "Replace the posts in an owned draft. Preserve IDs for existing posts, media and LinkedIn video thumbnails (omitting thumbnail removes it). Requires the exact version read; 409 means reread and reconcile. Shared reviews update automatically.",
     "drafts:write",
     {
       id,
@@ -534,7 +534,7 @@ export function agentServer(
   );
   tool(
     "upload_media",
-    "Upload an image/GIF/video to an owned draft. Compute SHA-256 first. Small files may supply dataBase64 (at most 700,000 characters) and requestId, returning media directly. Otherwise returns a ten-minute transfer: send raw bytes (not multipart/base64) using its URL, method and Authorization header; HTTP returns the media ID. Retry the SAME transfer with identical bytes after a lost response. Attach via update_draft. Never expose authorization or put it in a URL. No URL imports.",
+    "Upload an image/GIF/video to an owned draft. Compute SHA-256 first. Small files may supply dataBase64 (at most 700,000 characters) and requestId, returning media directly. Otherwise returns a ten-minute transfer: send raw bytes (not multipart/base64) using its URL, method and Authorization header; HTTP returns the media ID. Retry the SAME transfer with identical bytes after a lost response. Uploading alone changes nothing: attach via edit_post or update_draft, or for a LinkedIn video thumbnail upload a JPEG/PNG/WebP/AVIF image and set it with edit_post thumbnail. Never expose authorization or put it in a URL. No URL imports.",
     "media:write",
     {
       id,
@@ -577,7 +577,7 @@ export function agentServer(
   );
   tool(
     "read_media",
-    "Read a private attachment: returns a bounded image preview when possible and a ten-minute authorized download/stream grant. For someone else’s review supply its token; only currently shared attachments are available. Access is rechecked on every byte request. Never expose the returned Authorization header or put it in a URL.",
+    "Read a private attachment or video thumbnail: returns a bounded image preview when possible and a ten-minute authorized download/stream grant. For someone else’s review supply its token; only currently shared attachments are available. Access is rechecked on every byte request. Never expose the returned Authorization header or put it in a URL.",
     "media:read",
     { id, mediaId: id, reviewToken: reviewToken.optional() },
     async (_, input, auth) => createTransfer(auth, origin, input),
@@ -727,7 +727,7 @@ export function agentServer(
   );
   tool(
     "edit_post",
-    "Change one existing post’s text and/or attachments without retransmitting the rest of the thread. Requires the current draft version and stable post ID. For adding, removing or reordering posts use update_draft.",
+    "Change one existing post’s text, attachments and/or video thumbnail without retransmitting the rest of the thread. Requires the current draft version and stable post ID. For adding, removing or reordering posts use update_draft.",
     "drafts:write",
     {
       id,
@@ -735,10 +735,16 @@ export function agentServer(
       postId: id,
       text: z.string().max(25000).optional(),
       media: z.array(id).max(4).optional(),
+      thumbnail: id
+        .nullable()
+        .optional()
+        .describe(
+          "LinkedIn video posts only: media ID of an image uploaded with upload_media to use as the video’s thumbnail (cover image). null removes it. Not part of media; keep the video in media.",
+        ),
     },
-    async (userId, { id, version, postId, text, media }) => {
-      if (text === undefined && media === undefined)
-        error(400, "Provide text or attachments to change.");
+    async (userId, { id, version, postId, text, media, thumbnail }) => {
+      if (text === undefined && media === undefined && thumbnail === undefined)
+        error(400, "Provide text, attachments or a thumbnail to change.");
       const draft = await ownedDraft(id, userId);
       if (!draft.content.posts.some((post) => post.id === postId))
         error(404, "Post not found in this draft.");
@@ -748,6 +754,9 @@ export function agentServer(
               ...post,
               ...(text !== undefined ? { text } : {}),
               ...(media !== undefined ? { media } : {}),
+              ...(thumbnail !== undefined
+                ? { thumbnail: thumbnail ?? undefined }
+                : {}),
             }
           : post,
       );

@@ -81,8 +81,12 @@ export async function reviewPreview(content: Content, media: Media[]) {
   if (attachment) {
     // A missing old attachment must not prevent the rest of the card from rendering.
     try {
-      let input: string | Buffer = mediaPath(attachment.id);
-      if (attachment.mime.startsWith("video/")) {
+      // A chosen LinkedIn video thumbnail replaces the extracted frame.
+      const thumbnail = attachment.mime.startsWith("video/")
+        ? media.find((item) => item.id === post.thumbnail)
+        : undefined;
+      let input: string | Buffer = mediaPath((thumbnail ?? attachment).id);
+      if (!thumbnail && attachment.mime.startsWith("video/")) {
         // Decode only one local frame, with bounded work/output and no network protocols.
         const { stdout } = await extractFrame(
           "ffmpeg",

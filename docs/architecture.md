@@ -12,7 +12,10 @@ Draft content optionally records `platform: "x" | "linkedin"`; an absent value m
 including all existing snapshots. Platform cannot change on an existing draft. LinkedIn
 contains one post without an X source and is available without a feature grant.
 Ownership and review capabilities still authorize every operation. X publishing rejects LinkedIn
-before provider calls. Migration 045 stores optional, validated manual LinkedIn links separately
+before provider calls. A LinkedIn post's optional `thumbnail` media ID belongs to the post
+content and immutable revisions but not its `media` attachments; saves require it to be a
+non-GIF image beside a video. `mediaIds` includes it, so it shares attachment authorization,
+quotas, review exposure and maintenance retention. Migration 045 stores optional, validated manual LinkedIn links separately
 from X publication/matching records. Marking a LinkedIn draft posted never claims an X read.
 Migration 046 links at most one X draft to one LinkedIn draft. Creation locks the owned source
 and claims capacity in the same transaction, rejecting duplicate or same-platform versions.

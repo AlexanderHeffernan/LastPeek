@@ -43,7 +43,7 @@
     editing?: boolean;
     token?: string;
     onchange?: () => void;
-    onupload?: (postId: string, files: File[]) => void;
+    onupload?: (postId: string, files: File[], thumbnail?: boolean) => void;
     oncopy?: (text: string) => boolean | Promise<boolean>;
     onfocuspost?: (postId: string, quote: string) => void;
     onfocusmedia?: (
@@ -300,6 +300,9 @@
                       loop
                       playsinline
                       preload="metadata"
+                      poster={linkedin && post.thumbnail
+                        ? mediaURL(post.thumbnail, token)
+                        : undefined}
                       aria-label={`Video on post ${index + 1}`}
                       ><track kind="captions" />{#if !timeline}<a
                           href={`${mediaURL(id, token)}${token ? "&" : "?"}download=1`}
@@ -343,7 +346,58 @@
                             viewerPost = post.id;
                             viewerIndex = mediaIndex;
                           }}><Icon name="expand" size={18} /></Button
-                        >{/if}
+                        >{#if linkedin && (post.thumbnail || editing)}<div
+                            class="video-thumbnail"
+                          >
+                            {#if post.thumbnail}<a
+                                class="thumbnail-chip"
+                                href={`${mediaURL(post.thumbnail, token)}${token ? "&" : "?"}download=1`}
+                                download
+                                aria-label={`Download thumbnail for post ${index + 1}`}
+                                title="Download thumbnail"
+                                ><img
+                                  src={mediaURL(post.thumbnail, token)}
+                                  alt=""
+                                /><span>Thumbnail</span><Icon
+                                  name="download"
+                                  size={14}
+                                /></a
+                              >{/if}
+                            {#if editing}<label
+                                class="thumbnail-upload"
+                                title={post.thumbnail
+                                  ? "Replace thumbnail"
+                                  : "Add thumbnail"}
+                                ><Icon
+                                  name="image"
+                                  size={16}
+                                />{#if !post.thumbnail}<span>Add thumbnail</span
+                                  >{/if}<Input
+                                  type="file"
+                                  aria-label={`${post.thumbnail ? "Replace" : "Add"} thumbnail for post ${index + 1}`}
+                                  accept="image/jpeg,image/png,image/webp,image/avif"
+                                  onchange={(event) => {
+                                    onupload(
+                                      post.id,
+                                      [
+                                        ...(event.currentTarget.files || []),
+                                      ].slice(0, 1),
+                                      true,
+                                    );
+                                    event.currentTarget.value = "";
+                                  }}
+                                /></label
+                              >{#if post.thumbnail}<Button
+                                  variant="ghost"
+                                  class="icon-button"
+                                  aria-label={`Remove thumbnail from post ${index + 1}`}
+                                  title="Remove thumbnail"
+                                  onclick={() => {
+                                    post.thumbnail = undefined;
+                                    onchange();
+                                  }}><Icon name="close" size={13} /></Button
+                                >{/if}{/if}
+                          </div>{/if}{/if}
                       {#if editing}
                         {#if mediaIndex > 0}<Button
                             variant="outline"
@@ -363,6 +417,8 @@
                           aria-label={`Remove attachment ${mediaIndex + 1} from post ${index + 1}`}
                           onclick={() => {
                             post.media = post.media.filter((m) => m !== id);
+                            if (item.mime.startsWith("video/"))
+                              post.thumbnail = undefined;
                             onchange();
                           }}><Icon name="close" size={13} /></Button
                         >
@@ -493,6 +549,75 @@
 {/if}
 
 <style>
+  .video-thumbnail {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    margin-right: 8px;
+    padding-right: 8px;
+    border-right: 1px solid var(--post-border);
+  }
+  .video-thumbnail :global([data-slot="button"]) {
+    background: transparent;
+    color: var(--primary);
+  }
+  .video-thumbnail :global([data-slot="button"]:hover) {
+    background: #ff6b5b1a;
+  }
+  .video-thumbnail:last-child {
+    margin-right: 0;
+    padding-right: 0;
+    border-right: 0;
+  }
+  .thumbnail-chip,
+  .thumbnail-upload {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 40px;
+    padding: 4px 10px 4px 4px;
+    border-radius: 999px;
+    color: var(--primary);
+    font-size: 13px;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .thumbnail-upload {
+    padding: 4px 10px;
+    position: relative;
+  }
+  .thumbnail-chip:hover,
+  .thumbnail-upload:hover,
+  .thumbnail-upload:focus-within {
+    background: #ff6b5b1a;
+  }
+  .thumbnail-chip:focus-visible,
+  .thumbnail-upload:focus-within {
+    outline: 2px solid var(--ring);
+  }
+  .thumbnail-chip img {
+    width: 32px;
+    height: 32px;
+    max-height: none;
+    border-radius: 6px;
+    object-fit: cover;
+    border: 1px solid var(--post-border);
+  }
+  .thumbnail-chip :global(svg) {
+    flex-shrink: 0;
+  }
+  @media (max-width: 360px) {
+    .thumbnail-chip span {
+      display: none;
+    }
+  }
+  .thumbnail-upload :global(input) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    overflow: hidden;
+  }
   .post-text a.invalid-mention {
     color: var(--destructive);
     text-decoration: underline wavy;

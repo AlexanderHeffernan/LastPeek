@@ -27,6 +27,8 @@ export const postSchema = z.object({
   id: z.uuid(),
   text: z.string().max(25000),
   media: z.array(z.uuid()).max(4),
+  // LinkedIn cover image for the post's video; an image upload, not an attachment.
+  thumbnail: z.uuid().optional(),
 });
 export const authorSchema = z.object({
   name: z.string().trim().min(1).max(80),
@@ -68,6 +70,17 @@ export const contentSchema = z
       ctx.addIssue({
         code: "custom",
         message: "An attachment can appear only once on each post.",
+      });
+    if (
+      content.posts.some(
+        (p) =>
+          p.thumbnail &&
+          (content.platform !== "linkedin" || p.media.includes(p.thumbnail)),
+      )
+    )
+      ctx.addIssue({
+        code: "custom",
+        message: "Video thumbnails are available on LinkedIn video posts.",
       });
   });
 export type Content = z.infer<typeof contentSchema>;
@@ -134,7 +147,14 @@ export function hasContent(content: Content) {
   return content.posts.some((p) => p.text.trim() || p.media.length);
 }
 export function mediaIds(content: Content) {
-  return [...new Set(content.posts.flatMap((p) => p.media))];
+  // Thumbnails share attachment access, retention and review snapshots.
+  return [
+    ...new Set(
+      content.posts.flatMap((p) =>
+        p.thumbnail ? [...p.media, p.thumbnail] : p.media,
+      ),
+    ),
+  ];
 }
 export function mediaURL(id: string, token?: string) {
   return `/media/${id}${token ? `?key=${encodeURIComponent(token)}` : ""}`;

@@ -617,3 +617,89 @@ test("draft HTTP protects ownership, origin, concurrent edits and private media"
     "revocation does not lock out the owner",
   );
 });
+
+test("LinkedIn video thumbnails are validated and follow review media access", async (t) => {
+  const owner = randomUUID(),
+    session = token(),
+    draft = randomUUID(),
+    video = randomUUID(),
+    thumbnail = randomUUID(),
+    gif = randomUUID();
+  const client = await request.newContext({
+    extraHTTPHeaders: { Cookie: `lastpeek_session=${session}`, Origin: origin },
+  });
+  t.after(async () => {
+    await client.dispose();
+    await db.query("DELETE FROM drafts WHERE id=$1", [draft]);
+    await db.query("DELETE FROM users WHERE id=$1", [owner]);
+    for (const id of [video, thumbnail, gif])
+      await rm(mediaPath(id), { force: true });
+  });
+  await db.query(
+    "INSERT INTO users(id,email,name,password_hash) VALUES($1,$2,'Author','unused')",
+    [owner, `${owner}@example.test`],
+  );
+  await db.query(
+    "INSERT INTO sessions(hash,user_id,expires_at) VALUES($1,$2,now()+interval '1 day')",
+    [hash(session), owner],
+  );
+  const content = { ...blankContent("Author"), platform: "linkedin" as const };
+  content.posts[0].text = "Video post";
+  await db.query("INSERT INTO drafts(id,owner_id,content) VALUES($1,$2,$3)", [
+    draft,
+    owner,
+    content,
+  ]);
+  const bytes = await sharp({
+    create: { width: 8, height: 8, channels: 3, background: "#204060" },
+  })
+    .png()
+    .toBuffer();
+  await mkdir(dirname(mediaPath(thumbnail)), { recursive: true });
+  for (const [id, mime] of [
+    [video, "video/mp4"],
+    [thumbnail, "image/png"],
+    [gif, "image/gif"],
+  ]) {
+    await writeFile(mediaPath(id), bytes);
+    await db.query(
+      "INSERT INTO media(id,draft_id,owner_id,mime,bytes,filename) VALUES($1,$2,$3,$4,$5,'file')",
+      [id, draft, owner, mime, bytes.length],
+    );
+  }
+  const endpoint = `${origin}/api/drafts/${draft}`;
+  const save = (post: object, extra: object = {}) =>
+    client.post(endpoint, {
+      data: {
+        action: "save",
+        version: 1,
+        content: {
+          ...content,
+          ...extra,
+          posts: [{ ...content.posts[0], ...post }],
+        },
+      },
+    });
+  // Each rejection is a distinct rule: platform, missing video, unsuitable image.
+  for (const [post, extra] of [
+    [{ media: [video], thumbnail }, { platform: "x" }],
+    [{ media: [], thumbnail }, {}],
+    [{ media: [video], thumbnail: gif }, {}],
+    [{ media: [video], thumbnail: video }, {}],
+  ] as const)
+    assert.equal((await save(post, extra)).status(), 400);
+  assert.equal(
+    (await save({ media: [video], thumbnail })).status(),
+    200,
+    "a thumbnail beside a video is not counted as a second attachment",
+  );
+  const shared = await (
+    await client.post(endpoint, { data: { action: "publish", version: 2 } })
+  ).json();
+  const read = (id: string) =>
+    client.get(`${origin}/media/${id}?key=${shared.token}`, {
+      headers: { Cookie: "" },
+    });
+  assert.equal((await read(thumbnail)).status(), 200);
+  assert.equal((await read(gif)).status(), 404);
+});

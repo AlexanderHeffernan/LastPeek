@@ -155,6 +155,12 @@ export async function validateContent(
       error(400, "A video must be the only attachment on its post.");
     if (items.some((m) => m.mime === "image/gif") && items.length !== 1)
       error(400, "An animated GIF must be the only attachment on its post.");
+    if (!post.thumbnail) continue;
+    const thumbnail = result.rows.find((m) => m.id === post.thumbnail);
+    if (!items.some((m) => m.mime.startsWith("video/")))
+      error(400, "Add a video before choosing its thumbnail.");
+    if (!thumbnail.mime.startsWith("image/") || thumbnail.mime === "image/gif")
+      error(400, "Use a JPEG, PNG, WebP or AVIF image as the thumbnail.");
   }
   return parsed.data;
 }

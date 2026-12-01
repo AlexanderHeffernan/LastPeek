@@ -101,8 +101,14 @@ and digest. A remote tool cannot read a path on the client's computer.
   Existing upload/storage limits and MIME/image inspection still apply, including video limits.
 - Attach the media ID using a versioned `edit_post` or `update_draft`. Uploading alone does not
   change the post. `get_draft.media[].attached` distinguishes current from retained uploads.
+- **LinkedIn video thumbnail:** upload a JPEG, PNG, WebP or AVIF image with `upload_media` as
+  above, then call `edit_post` with `{id, version, postId, thumbnail: <media ID>}` on the post that
+  holds the video (`thumbnail: null` removes it). The image becomes
+  `get_draft.content.posts[].thumbnail`, not an attachment in `media`; `update_draft` must keep it
+  on the post or it is removed. X drafts and posts without a video reject thumbnails.
 - `read_media` returns an image preview where supported and an authorized byte-range download
-  transfer. For a review, include `reviewToken`; only its current shared attachments are exposed.
+  transfer, including for a thumbnail's media ID. For a review, include `reviewToken`; only its
+  current shared attachments and thumbnails are exposed.
 
 Transfers expire after ten minutes and immediately honor revoked connection permissions, removed
 trial access and current private-review access. Bearer credentials must stay in the Authorization

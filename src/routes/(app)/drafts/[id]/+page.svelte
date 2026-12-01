@@ -161,6 +161,7 @@
     progress: number;
     error: string;
     active: boolean;
+    thumbnail?: boolean;
   }[] = $state([]);
   const dirty = $derived(
     JSON.stringify(content) !== saved || (version === 0 && touched),
@@ -497,7 +498,7 @@
     post.text = comment.suggestion;
     changed();
   }
-  async function upload(postId: string, files: File[]) {
+  async function upload(postId: string, files: File[], thumbnail = false) {
     if (uploading) {
       error = "Please wait for the current upload before adding more files.";
       return;
@@ -510,6 +511,7 @@
         progress: 0,
         error: "",
         active: false,
+        thumbnail,
       };
       pending = [...pending, item];
       await sendUpload(item.id);
@@ -524,12 +526,24 @@
       pending = pending.filter((p) => p.id !== id);
       return;
     }
-    if (post.media.length >= 4) {
+    const existing = media.filter((m) => post.media.includes(m.id));
+    if (item.thumbnail) {
+      if (!existing.some((m) => m.mime.startsWith("video/"))) {
+        item.error = "Add a video before choosing its thumbnail.";
+        return;
+      }
+      if (
+        !["image/jpeg", "image/png", "image/webp", "image/avif"].includes(
+          item.file.type,
+        )
+      ) {
+        item.error = "Use a JPEG, PNG, WebP or AVIF image as the thumbnail.";
+        return;
+      }
+    } else if (post.media.length >= 4) {
       item.error = "This post already has four attachments.";
       return;
-    }
-    const existing = media.filter((m) => post.media.includes(m.id));
-    if (
+    } else if (
       existing.some(
         (m) => m.mime.startsWith("video/") || m.mime === "image/gif",
       ) ||
@@ -580,7 +594,8 @@
       media = [...media, uploaded];
       const current = content.posts.find((p) => p.id === item.postId);
       if (current) {
-        current.media = [...current.media, uploaded.id];
+        if (item.thumbnail) current.thumbnail = uploaded.id;
+        else current.media = [...current.media, uploaded.id];
         changed();
       }
       pending = pending.filter((p) => p.id !== id);
