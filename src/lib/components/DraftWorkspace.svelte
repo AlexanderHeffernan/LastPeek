@@ -4,7 +4,7 @@
   import { Popover } from "bits-ui";
   import { getContext, onDestroy } from "svelte";
   import { page } from "$app/state";
-  import { replaceState } from "$app/navigation";
+  import { invalidateAll, replaceState } from "$app/navigation";
   import * as Tabs from "$lib/components/ui/tabs/index.js";
   import { enhance } from "$app/forms";
   import Icon from "$lib/components/Icon.svelte";
@@ -101,6 +101,76 @@
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", measure);
+    };
+  });
+  // Pull down from the top of the feed to reload it in place, like a native app.
+  const pullThreshold = 64;
+  let pull = $state(0);
+  let pulling = $state(false);
+  let refreshing = $state(false);
+  $effect(() => {
+    let start: { x: number; y: number } | null = null;
+    function touchStart(event: TouchEvent) {
+      start =
+        !refreshing &&
+        event.touches.length === 1 &&
+        window.scrollY <= 0 &&
+        !document.querySelector('dialog[open], [data-state="open"]')
+          ? { x: event.touches[0].clientX, y: event.touches[0].clientY }
+          : null;
+    }
+    function touchMove(event: TouchEvent) {
+      if (!start) return;
+      if (event.touches.length !== 1) return touchCancel();
+      const dx = event.touches[0].clientX - start.x;
+      const dy = event.touches[0].clientY - start.y;
+      if (!pulling) {
+        // Decide on the first movement, while the browser still lets us claim it.
+        if (dy <= 0 || dy < Math.abs(dx) || window.scrollY > 0) {
+          start = null;
+          return;
+        }
+        pulling = true;
+      }
+      // Replaces the browser's own pull-to-refresh and top rubber-banding.
+      if (event.cancelable) event.preventDefault();
+      pull = 128 * (1 - Math.exp(-Math.max(0, dy) / 205));
+    }
+    async function touchEnd() {
+      start = null;
+      if (!pulling) return;
+      pulling = false;
+      if (pull < pullThreshold) {
+        pull = 0;
+        return;
+      }
+      refreshing = true;
+      pull = 48;
+      try {
+        await Promise.all([
+          invalidateAll(),
+          new Promise((resolve) => setTimeout(resolve, 500)),
+        ]);
+      } finally {
+        refreshing = false;
+        pull = 0;
+      }
+    }
+    function touchCancel() {
+      start = null;
+      if (!pulling) return;
+      pulling = false;
+      pull = 0;
+    }
+    window.addEventListener("touchstart", touchStart, { passive: true });
+    window.addEventListener("touchmove", touchMove, { passive: false });
+    window.addEventListener("touchend", touchEnd);
+    window.addEventListener("touchcancel", touchCancel);
+    return () => {
+      window.removeEventListener("touchstart", touchStart);
+      window.removeEventListener("touchmove", touchMove);
+      window.removeEventListener("touchend", touchEnd);
+      window.removeEventListener("touchcancel", touchCancel);
     };
   });
   let query = $state("");
@@ -352,7 +422,26 @@
     replaceState(url, page.state);
   }}
 >
-  <main class="drafts-page" aria-label="Drafts">
+  <main
+    class="drafts-page"
+    class:pulled={pull > 0}
+    class:pulling
+    style:--pull-distance="{pull}px"
+    aria-label="Drafts"
+    aria-busy={refreshing}
+  >
+    <div
+      class="pull-refresh"
+      class:armed={pull >= pullThreshold || refreshing}
+      class:refreshing
+      aria-hidden="true"
+    >
+      <span
+        style:opacity={Math.min(1, pull / 40)}
+        style:rotate={refreshing ? null : `${(pull / pullThreshold) * 270}deg`}
+        ><Icon name="refresh" size={22} /></span
+      >
+    </div>
     <div class="feed-toolbar" onfocusin={() => navigation.reveal()}>
       <div class="drafts-filters">
         <Tabs.List
@@ -731,6 +820,55 @@
     gap: 0 24px;
     margin: 0 auto;
     min-height: 100dvh;
+    position: relative;
+  }
+  .pull-refresh {
+    position: absolute;
+    top: 44px;
+    left: 0;
+    right: 0;
+    height: var(--pull-distance);
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    pointer-events: none;
+    color: var(--muted-foreground);
+  }
+  .pull-refresh.armed {
+    color: var(--primary);
+  }
+  .pull-refresh span {
+    display: grid;
+    transition: color 120ms ease;
+  }
+  .pull-refresh.refreshing span {
+    animation: pull-refresh-spin 700ms linear infinite;
+  }
+  @keyframes pull-refresh-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  .drafts-page:not(.pulling) .pull-refresh,
+  .drafts-page:not(.pulling) .draft-search,
+  .drafts-page:not(.pulling) .drafts-actions,
+  .drafts-page:not(.pulling) .drafts-column,
+  .drafts-page:not(.pulling) .recent-feedback {
+    transition:
+      height 260ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      transform 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .drafts-page:not(.pulling) .pull-refresh span {
+    transition:
+      color 120ms ease,
+      opacity 200ms ease;
+  }
+  /* Only transform while pulled so popovers keep the viewport as their containing block. */
+  .pulled .draft-search,
+  .pulled .drafts-actions,
+  .pulled .drafts-column,
+  .pulled .recent-feedback {
+    transform: translate3d(0, var(--pull-distance), 0);
   }
   .drafts-column {
     grid-area: feed;
